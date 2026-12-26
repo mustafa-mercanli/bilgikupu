@@ -69,7 +69,6 @@ jobs:
           password: ${{ secrets.PASSWORD }}
           port: ${{ vars.PORT }}
           envs: ADMIN_PASSWORD,ADMIN_SESSION_SECRET,DEPLOY_ID
-          script_stop: true
           script: |
             set -eu
 
