@@ -1,9 +1,17 @@
-name: Deploy to Server
+name: Deploy Bilgi Küpü
 
 on:
   push:
     branches:
       - main
+  workflow_dispatch:
+
+concurrency:
+  group: bilgikupu-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
   deploy:
@@ -13,22 +21,181 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Copy files to server
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run checks
+        run: |
+          npm run lint
+          npm run typecheck
+
+      - name: Package application
+        run: |
+          tar -czf bilgikupu-release.tar.gz \
+            --exclude='./.git' \
+            --exclude='./node_modules' \
+            --exclude='./.next' \
+            --exclude='./data' \
+            --exclude='./.env.local' \
+            --exclude='./.env.production' \
+            --exclude='./bilgikupu-release.tar.gz' \
+            .
+
+      - name: Copy release to server
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ vars.HOST }}
           username: ${{ vars.USERNAME }}
           password: ${{ secrets.PASSWORD }}
           port: ${{ vars.PORT }}
-          source: "src/*"
-          strip_components: 1
-          target: "/var/www/bilgikupu.com.tr/html"
+          source: bilgikupu-release.tar.gz
+          target: /tmp
 
-      - name: Reload Nginx
+      - name: Install and restart application
         uses: appleboy/ssh-action@v1.2.0
+        env:
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          ADMIN_SESSION_SECRET: ${{ secrets.ADMIN_SESSION_SECRET }}
+          DEPLOY_ID: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
         with:
           host: ${{ vars.HOST }}
           username: ${{ vars.USERNAME }}
           password: ${{ secrets.PASSWORD }}
           port: ${{ vars.PORT }}
-          script: systemctl reload nginx
+          envs: ADMIN_PASSWORD,ADMIN_SESSION_SECRET,DEPLOY_ID
+          script_stop: true
+          script: |
+            set -eu
+
+            as_root() {
+              if [ "$(id -u)" -eq 0 ]; then
+                "$@"
+              else
+                sudo "$@"
+              fi
+            }
+
+            as_app() {
+              if [ "$(id -u)" -eq 0 ]; then
+                su -s /bin/sh www-data -c "$1"
+              else
+                sudo -u www-data -H sh -c "$1"
+              fi
+            }
+
+            if [ -z "${ADMIN_PASSWORD:-}" ] || [ "${#ADMIN_PASSWORD}" -lt 12 ]; then
+              echo "Set the contabo ADMIN_PASSWORD secret to at least 12 characters."
+              exit 1
+            fi
+            if [ -z "${ADMIN_SESSION_SECRET:-}" ] || [ "${#ADMIN_SESSION_SECRET}" -lt 32 ]; then
+              echo "Set the contabo ADMIN_SESSION_SECRET secret to at least 32 characters."
+              exit 1
+            fi
+            case "${DEPLOY_ID:-}" in
+              *[!0-9a-f-]*|'') echo "Invalid deployment revision."; exit 1 ;;
+            esac
+
+            NODE_MAJOR="$(node -p "Number(process.versions.node.split('.')[0])" 2>/dev/null || echo 0)"
+            if [ "$NODE_MAJOR" -lt 22 ]; then
+              as_root apt-get update
+              as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl gnupg
+              as_root install -d -m 0755 /etc/apt/keyrings
+              curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key -o /tmp/nodesource-repo.gpg.key
+              as_root gpg --dearmor --batch --yes --output /etc/apt/keyrings/nodesource.gpg /tmp/nodesource-repo.gpg.key
+              as_root chmod 0644 /etc/apt/keyrings/nodesource.gpg
+              printf 'deb [arch=%s signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main\n' "$(dpkg --print-architecture)" | as_root tee /etc/apt/sources.list.d/nodesource.list >/dev/null
+              as_root apt-get update
+              as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs
+              rm -f /tmp/nodesource-repo.gpg.key
+            fi
+            node --version
+            npm --version
+
+            APP_ROOT=/var/www/bilgikupu.com.tr
+            RELEASES_DIR="$APP_ROOT/releases"
+            RELEASE_DIR="$RELEASES_DIR/$DEPLOY_ID"
+            CURRENT_DIR="$APP_ROOT/current"
+            DATA_DIR=/var/lib/bilgikupu/data
+            ENV_DIR=/etc/bilgikupu
+            ENV_FILE="$ENV_DIR/bilgikupu.env"
+            ARCHIVE=/tmp/bilgikupu-release.tar.gz
+
+            as_root install -d -m 0755 "$APP_ROOT" "$RELEASES_DIR"
+            as_root install -d -o www-data -g www-data -m 0750 "$DATA_DIR" /var/cache/bilgikupu/npm
+            as_root install -d -m 0755 "$RELEASE_DIR"
+            as_root tar -xzf "$ARCHIVE" --no-same-owner -C "$RELEASE_DIR"
+            as_root ln -s "$DATA_DIR" "$RELEASE_DIR/data"
+            as_root chown -R www-data:www-data "$RELEASE_DIR"
+
+            as_root install -d -m 0700 "$ENV_DIR"
+            printf 'ADMIN_PASSWORD=%s\nADMIN_SESSION_SECRET=%s\n' "$ADMIN_PASSWORD" "$ADMIN_SESSION_SECRET" | as_root tee "$ENV_FILE" >/dev/null
+            as_root chmod 0600 "$ENV_FILE"
+
+            as_app "cd '$RELEASE_DIR' && npm_config_cache='/var/cache/bilgikupu/npm' npm ci && npm_config_cache='/var/cache/bilgikupu/npm' npm run build"
+
+            as_root install -m 0644 "$RELEASE_DIR/deploy/systemd/bilgikupu.service" /etc/systemd/system/bilgikupu.service
+            as_root systemctl daemon-reload
+            as_root systemctl enable bilgikupu.service
+
+            PREVIOUS_RELEASE=""
+            if [ -L "$CURRENT_DIR" ]; then
+              PREVIOUS_RELEASE="$(readlink -f "$CURRENT_DIR" || true)"
+            fi
+            as_root rm -f "$CURRENT_DIR.next"
+            as_root ln -s "$RELEASE_DIR" "$CURRENT_DIR.next"
+            as_root mv -Tf "$CURRENT_DIR.next" "$CURRENT_DIR"
+            as_root systemctl restart bilgikupu.service
+
+            HEALTHY=0
+            for attempt in $(seq 1 30); do
+              if curl --silent --fail http://127.0.0.1:3000/api/questions >/dev/null; then
+                HEALTHY=1
+                break
+              fi
+              sleep 2
+            done
+
+            if [ "$HEALTHY" -ne 1 ]; then
+              if [ -n "$PREVIOUS_RELEASE" ]; then
+                as_root ln -s "$PREVIOUS_RELEASE" "$CURRENT_DIR.rollback"
+                as_root mv -Tf "$CURRENT_DIR.rollback" "$CURRENT_DIR"
+                as_root systemctl restart bilgikupu.service
+              else
+                as_root systemctl stop bilgikupu.service
+              fi
+              as_root systemctl status bilgikupu.service --no-pager || true
+              echo "The new release failed its health check."
+              exit 1
+            fi
+
+            NGINX_LINK=/etc/nginx/sites-enabled/bilgikupu.com.tr
+            if [ ! -e "$NGINX_LINK" ]; then
+              echo "Nginx site file was not found: $NGINX_LINK"
+              exit 1
+            fi
+            NGINX_FILE="$(readlink -f "$NGINX_LINK")"
+            NGINX_BACKUP="/tmp/bilgikupu-nginx-$DEPLOY_ID.conf"
+            as_root cp "$NGINX_FILE" "$NGINX_BACKUP"
+            as_root install -m 0644 "$RELEASE_DIR/deploy/nginx/bilgikupu.com.tr.conf" "$NGINX_FILE"
+
+            if ! as_root nginx -t; then
+              as_root install -m 0644 "$NGINX_BACKUP" "$NGINX_FILE"
+              echo "Nginx configuration check failed; restored previous configuration."
+              exit 1
+            fi
+            if ! as_root systemctl reload nginx; then
+              as_root install -m 0644 "$NGINX_BACKUP" "$NGINX_FILE"
+              as_root nginx -t
+              as_root systemctl reload nginx
+              echo "Nginx reload failed; restored previous configuration."
+              exit 1
+            fi
+
+            as_root rm -f "$NGINX_BACKUP" "$ARCHIVE"
+            echo "Deployment $DEPLOY_ID is live."
