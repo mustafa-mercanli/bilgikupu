@@ -1,0 +1,101 @@
+import { NextResponse } from "next/server";
+import { hasAdminSession } from "@/lib/admin-auth";
+import { db, parseOptions, type QuestionRow } from "@/lib/db";
+
+export const runtime = "nodejs";
+
+function unauthorized() {
+  return NextResponse.json({ error: "Admin girişi gerekli." }, { status: 401 });
+}
+
+type NewQuestion = {
+  prompt?: unknown;
+  options?: unknown;
+  correctOption?: unknown;
+};
+
+export async function GET() {
+  if (!(await hasAdminSession())) return unauthorized();
+
+  const questions = db
+    .prepare(
+      `SELECT id, prompt, options_json, correct_option, correct_count, incorrect_count
+       FROM questions ORDER BY id ASC`,
+    )
+    .all() as QuestionRow[];
+
+  return NextResponse.json(
+    questions.map((question) => ({
+      id: question.id,
+      prompt: question.prompt,
+      options: parseOptions(question.options_json),
+      correctOption: question.correct_option,
+      correctCount: question.correct_count,
+      incorrectCount: question.incorrect_count,
+    })),
+    { headers: { "Cache-Control": "no-store" } },
+  );
+}
+
+export async function POST(request: Request) {
+  if (!(await hasAdminSession())) return unauthorized();
+
+  let body: NewQuestion;
+  try {
+    body = (await request.json()) as NewQuestion;
+  } catch {
+    return NextResponse.json({ error: "Geçersiz istek." }, { status: 400 });
+  }
+
+  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+  const options = body.options;
+  const correctOption = body.correctOption;
+  if (
+    prompt.length < 5 ||
+    prompt.length > 500 ||
+    !Array.isArray(options) ||
+    options.length !== 4 ||
+    !options.every(
+      (option) =>
+        typeof option === "string" &&
+        option.trim().length > 0 &&
+        option.trim().length <= 120,
+    ) ||
+    !Number.isInteger(correctOption) ||
+    (correctOption as number) < 0 ||
+    (correctOption as number) > 3
+  ) {
+    return NextResponse.json(
+      { error: "Bir soru, dört seçenek ve doğru cevap seçimi gerekli." },
+      { status: 400 },
+    );
+  }
+
+  const result = db
+    .prepare(
+      "INSERT INTO questions (prompt, options_json, correct_option) VALUES (?, ?, ?)",
+    )
+    .run(
+      prompt,
+      JSON.stringify((options as string[]).map((option) => option.trim())),
+      correctOption,
+    );
+
+  return NextResponse.json({ id: Number(result.lastInsertRowid) }, { status: 201 });
+}
+
+export async function DELETE(request: Request) {
+  if (!(await hasAdminSession())) return unauthorized();
+
+  const id = Number(new URL(request.url).searchParams.get("id"));
+  if (!Number.isSafeInteger(id) || id < 1) {
+    return NextResponse.json({ error: "Soru numarası geçersiz." }, { status: 400 });
+  }
+
+  const result = db.prepare("DELETE FROM questions WHERE id = ?").run(id);
+  if (result.changes === 0) {
+    return NextResponse.json({ error: "Soru bulunamadı." }, { status: 404 });
+  }
+
+  return NextResponse.json({ deleted: true });
+}

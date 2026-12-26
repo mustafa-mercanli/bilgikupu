@@ -1,0 +1,23 @@
+[Unit]
+Description=Bilgi Küpü Next.js application
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/bilgikupu.com.tr/current
+Environment=NODE_ENV=production
+EnvironmentFile=/etc/bilgikupu/bilgikupu.env
+ExecStart=/usr/bin/npm run start -- --hostname 127.0.0.1 --port 3000
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/bilgikupu/data
+
+[Install]
+WantedBy=multi-user.target
