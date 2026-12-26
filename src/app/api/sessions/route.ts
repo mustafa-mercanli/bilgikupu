@@ -17,6 +17,7 @@ type SessionRow = {
   username: string;
   country_code: string;
   questions_json: string;
+  wrong_answer_limit: number;
   started_at: string;
   completed_at: string | null;
 };
@@ -41,6 +42,7 @@ function publicSession(session: SessionRow) {
     id: session.id,
     username: session.username,
     countryCode: session.country_code,
+    maxWrongAnswers: session.wrong_answer_limit,
     questions: questions.map(({ id, prompt, options }) => ({ id, prompt, options })),
     answers: answers.map((answer) => ({
       questionId: answer.question_id,
@@ -61,7 +63,8 @@ export async function GET(request: Request) {
 
   const session = db
     .prepare(
-      `SELECT id, username, country_code, questions_json, started_at, completed_at
+      `SELECT id, username, country_code, questions_json, wrong_answer_limit,
+              started_at, completed_at
        FROM game_sessions WHERE id = ?`,
     )
     .get(sessionId) as SessionRow | undefined;
@@ -127,6 +130,10 @@ export async function POST(request: Request) {
     setting?.value ?? questionRows.length,
     questionRows.length,
   );
+  const maxWrongAnswersSetting = db
+    .prepare("SELECT value FROM app_settings WHERE key = ?")
+    .get("max_wrong_answers") as { value: number } | undefined;
+  const maxWrongAnswers = maxWrongAnswersSetting?.value ?? 3;
 
   for (let index = questionRows.length - 1; index > 0; index -= 1) {
     const swapIndex = randomInt(index + 1);
@@ -144,19 +151,22 @@ export async function POST(request: Request) {
   })).slice(0, questionsPerGame);
   const id = randomUUID();
   db.prepare(
-    `INSERT INTO game_sessions (id, username, username_key, country_code, questions_json)
-     VALUES (?, ?, ?, ?, ?)`,
+    `INSERT INTO game_sessions
+     (id, username, username_key, country_code, questions_json, wrong_answer_limit)
+     VALUES (?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     username,
     username.toLocaleLowerCase("tr-TR"),
     countryCode,
     JSON.stringify(questions),
+    maxWrongAnswers,
   );
 
   const session = db
     .prepare(
-      `SELECT id, username, country_code, questions_json, started_at, completed_at
+      `SELECT id, username, country_code, questions_json, wrong_answer_limit,
+              started_at, completed_at
        FROM game_sessions WHERE id = ?`,
     )
     .get(id) as SessionRow;

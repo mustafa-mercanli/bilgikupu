@@ -16,6 +16,7 @@ type GameSettings = {
   configuredQuestionsPerGame: number;
   effectiveQuestionsPerGame: number;
   availableQuestions: number;
+  maxWrongAnswers: number;
 };
 
 const initialOptions = ["", "", "", ""];
@@ -30,6 +31,7 @@ export default function Admin() {
   const [questions, setQuestions] = useState<AdminQuestion[]>([]);
   const [gameSettings, setGameSettings] = useState<GameSettings | null>(null);
   const [questionsPerGameInput, setQuestionsPerGameInput] = useState("");
+  const [maxWrongAnswersInput, setMaxWrongAnswersInput] = useState("3");
   const [prompt, setPrompt] = useState("");
   const [options, setOptions] = useState(initialOptions);
   const [correctOption, setCorrectOption] = useState(0);
@@ -84,6 +86,7 @@ export default function Admin() {
       if (!response.ok) throw new Error(result.error ?? "Oyun ayarları alınamadı.");
       setGameSettings(result);
       setQuestionsPerGameInput(String(result.effectiveQuestionsPerGame));
+      setMaxWrongAnswersInput(String(result.maxWrongAnswers));
     } catch (settingsError) {
       setError(
         settingsError instanceof Error
@@ -111,6 +114,7 @@ export default function Admin() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           questionsPerGame: Number(questionsPerGameInput),
+          maxWrongAnswers: Number(maxWrongAnswersInput),
         }),
       });
       const result = (await response.json()) as GameSettings & {
@@ -120,10 +124,11 @@ export default function Admin() {
       if (!response.ok) throw new Error(result.error ?? "Oyun ayarı kaydedilemedi.");
       setGameSettings(result);
       setQuestionsPerGameInput(String(result.effectiveQuestionsPerGame));
+      setMaxWrongAnswersInput(String(result.maxWrongAnswers));
       setMessage(
         result.capped
           ? `Soru sayısı havuzdaki ${result.availableQuestions} soruya ayarlandı.`
-          : "Oyun ayarı kaydedildi.",
+          : "Oyun ayarları kaydedildi.",
       );
     } catch (settingsError) {
       setError(
@@ -277,10 +282,10 @@ export default function Admin() {
       <section className="mb-8 rounded-[2rem] bg-white p-6 shadow-xl shadow-violet-200/50 sm:p-8">
         <h2 className="mb-2 text-2xl font-black text-violet-950">Oyun ayarları 🎲</h2>
         <p className="mb-5 text-violet-700">
-          Her yeni oturumda oyuncuya kaç soru sorulacağını belirleyin.
-          Havuzdakinden fazla girilirse mevcut soru sayısı kullanılır.
+          Her yeni oturumda soru sayısını ve oyuncunun toplam yanlış cevap hakkını belirleyin.
+          Yanlış hakkı dolunca oyun tamamlanır.
         </p>
-        <form onSubmit={saveGameSettings} className="flex flex-col gap-4 sm:flex-row sm:items-end">
+        <form onSubmit={saveGameSettings} className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end">
           <label className="block font-bold text-slate-700">
             Oturum başına soru
             <input
@@ -290,6 +295,18 @@ export default function Admin() {
               step={1}
               value={questionsPerGameInput}
               onChange={(event) => setQuestionsPerGameInput(event.target.value)}
+              className="mt-2 block w-full rounded-2xl border-2 border-violet-100 bg-violet-50 px-4 py-3 text-slate-900 sm:w-48"
+            />
+          </label>
+          <label className="block font-bold text-slate-700">
+            Maksimum yanlış cevap
+            <input
+              type="number"
+              required
+              min={1}
+              step={1}
+              value={maxWrongAnswersInput}
+              onChange={(event) => setMaxWrongAnswersInput(event.target.value)}
               className="mt-2 block w-full rounded-2xl border-2 border-violet-100 bg-violet-50 px-4 py-3 text-slate-900 sm:w-48"
             />
           </label>
@@ -303,6 +320,7 @@ export default function Admin() {
             <p className="text-sm font-semibold text-violet-600">
               Havuzda {gameSettings.availableQuestions} soru var; yeni oturumlarda{" "}
               {gameSettings.effectiveQuestionsPerGame} soru sorulur.
+              {" "}En fazla {gameSettings.maxWrongAnswers} yanlış cevaba izin verilir.
             </p>
           )}
         </form>

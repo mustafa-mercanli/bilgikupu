@@ -34,6 +34,7 @@ db.exec(`
     username_key TEXT NOT NULL,
     country_code TEXT NOT NULL,
     questions_json TEXT NOT NULL,
+    wrong_answer_limit INTEGER NOT NULL DEFAULT 3,
     started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     completed_at TEXT
   );
@@ -57,6 +58,17 @@ db.exec(`
     value INTEGER NOT NULL
   );
 `);
+
+db.transaction(() => {
+  const gameSessionColumns = db
+    .prepare("PRAGMA table_info(game_sessions)")
+    .all() as { name: string }[];
+  if (!gameSessionColumns.some((column) => column.name === "wrong_answer_limit")) {
+    db.exec(
+      "ALTER TABLE game_sessions ADD COLUMN wrong_answer_limit INTEGER NOT NULL DEFAULT 3",
+    );
+  }
+}).immediate();
 
 const seedQuestions = [
   {
@@ -110,6 +122,10 @@ db.prepare(
   `INSERT OR IGNORE INTO app_settings (key, value)
    VALUES ('questions_per_game', ?)`,
 ).run(questionCount.count);
+db.prepare(
+  `INSERT OR IGNORE INTO app_settings (key, value)
+   VALUES ('max_wrong_answers', 3)`,
+).run();
 
 export type QuestionRow = {
   id: number;

@@ -12,6 +12,8 @@ type AnswerRequest = {
 type SessionRow = {
   id: string;
   questions_json: string;
+  wrong_answer_limit: number;
+  completed_at: string | null;
 };
 
 type QuestionSnapshot = {
@@ -59,10 +61,15 @@ export async function POST(request: Request) {
   }
 
   const session = db
-    .prepare("SELECT id, questions_json FROM game_sessions WHERE id = ?")
+    .prepare(
+      "SELECT id, questions_json, wrong_answer_limit, completed_at FROM game_sessions WHERE id = ?",
+    )
     .get(body.sessionId) as SessionRow | undefined;
   if (!session) {
     return NextResponse.json({ error: "Oyun oturumu bulunamadı." }, { status: 404 });
+  }
+  if (session.completed_at) {
+    return NextResponse.json({ error: "Bu oyun oturumu tamamlandı." }, { status: 409 });
   }
 
   const question = (JSON.parse(session.questions_json) as QuestionSnapshot[]).find(
@@ -112,10 +119,18 @@ export async function POST(request: Request) {
     const totalAnswers = db
       .prepare("SELECT COUNT(*) AS count FROM session_answers WHERE session_id = ?")
       .get(session.id) as { count: number };
+    const incorrectAnswers = db
+      .prepare(
+        "SELECT COUNT(*) AS count FROM session_answers WHERE session_id = ? AND is_correct = 0",
+      )
+      .get(session.id) as { count: number };
     const totalQuestions = (
       JSON.parse(session.questions_json) as QuestionSnapshot[]
     ).length;
-    if (totalAnswers.count >= totalQuestions) {
+    if (
+      totalAnswers.count >= totalQuestions ||
+      incorrectAnswers.count >= session.wrong_answer_limit
+    ) {
       db.prepare(
         "UPDATE game_sessions SET completed_at = CURRENT_TIMESTAMP WHERE id = ?",
       ).run(session.id);
