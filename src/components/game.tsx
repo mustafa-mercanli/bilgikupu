@@ -23,6 +23,7 @@ type GameSession = {
   countryCode: CountryCode;
   questions: Question[];
   answers: SessionAnswer[];
+  maxWrongAnswers: number;
   startedAt: string;
   completedAt: string | null;
 };
@@ -225,8 +226,12 @@ export default function Game() {
   }
 
   const answeredCount = session?.answers.length ?? 0;
+  const incorrectCount =
+    session?.answers.filter((answer) => !answer.correct).length ?? 0;
   const sessionComplete =
-    Boolean(session) && answeredCount >= (session?.questions.length ?? 0);
+    Boolean(session) &&
+    (answeredCount >= (session?.questions.length ?? 0) ||
+      incorrectCount >= (session?.maxWrongAnswers ?? 3));
 
   const currentQuestion = useMemo(() => {
     if (!session) return undefined;
@@ -303,6 +308,10 @@ export default function Game() {
 
   function moveToNext() {
     if (!session || !player) return;
+    if (sessionComplete) {
+      setPlayer({ ...player, currentQuestionId: null });
+      return;
+    }
     const nextQuestion = session.questions.find(
       (question) =>
         !session.answers.some((answer) => answer.questionId === question.id),
@@ -491,9 +500,15 @@ export default function Game() {
               <div className="mb-4 text-6xl" aria-hidden="true">🏆</div>
               <h2 className="mb-3 text-3xl font-black text-violet-950">Oturum tamamlandı!</h2>
               <p className="mb-2 text-lg text-violet-700">
-                {player.username}, {session.questions.length} bilmeceden {correctCount} tanesini bildin!
+                {incorrectCount >= session.maxWrongAnswers
+                  ? `${player.username}, ${answeredCount} soruda ${correctCount} doğru cevap verdin.`
+                  : `${player.username}, ${session.questions.length} bilmeceden ${correctCount} tanesini bildin!`}
               </p>
-              <p className="mb-7 text-violet-600">Yeni oyunda bilmeceler yeniden karışacak 🎲</p>
+              <p className="mb-7 text-violet-600">
+                {incorrectCount >= session.maxWrongAnswers
+                  ? `Maksimum ${session.maxWrongAnswers} yanlış cevap hakkına ulaştın.`
+                  : "Yeni oyunda bilmeceler yeniden karışacak 🎲"}
+              </p>
               {error && <p role="alert" className="mb-4 font-bold text-rose-700">{error}</p>}
               <button
                 onClick={() => void createSession(player.username, player.countryCode)}
@@ -556,7 +571,7 @@ export default function Game() {
                     onClick={moveToNext}
                     className="rounded-2xl bg-violet-600 px-7 py-4 text-lg font-black text-white shadow-lg shadow-violet-200 transition hover:-translate-y-0.5 hover:bg-violet-700"
                   >
-                    {answeredCount === session.questions.length
+                    {sessionComplete
                       ? "Sonucu gör 🏆"
                       : "Sıradaki bilmece ➜"}
                   </button>
@@ -573,7 +588,7 @@ export default function Game() {
         {leadersPanel}
       </div>
       <footer className="pt-8 text-center text-sm font-semibold text-violet-500">
-        Gökçe Zeynep & Ayşe Bilge için sevgiyle 💜
+        İyi Eğlenceler 🎲
       </footer>
     </main>
   );
