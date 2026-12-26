@@ -37,15 +37,15 @@ jobs:
 
       - name: Package application
         run: |
-          tar -czf bilgikupu-release.tar.gz \
+          tar -czf "$RUNNER_TEMP/bilgikupu-release.tar.gz" \
             --exclude='./.git' \
             --exclude='./node_modules' \
             --exclude='./.next' \
             --exclude='./data' \
             --exclude='./.env.local' \
             --exclude='./.env.production' \
-            --exclude='./bilgikupu-release.tar.gz' \
-            .
+            -C "$GITHUB_WORKSPACE" .
+          cp "$RUNNER_TEMP/bilgikupu-release.tar.gz" "$GITHUB_WORKSPACE/bilgikupu-release.tar.gz"
 
       - name: Copy release to server
         uses: appleboy/scp-action@v0.1.7
