@@ -19,8 +19,7 @@ export async function GET() {
 
   const questions = db
     .prepare(
-      `SELECT id, prompt, options_json, correct_option, correct_count, incorrect_count
-       FROM questions ORDER BY id ASC`,
+      "SELECT id, prompt, options_json, correct_option, correct_count, incorrect_count FROM questions ORDER BY id DESC",
     )
     .all() as QuestionRow[];
 

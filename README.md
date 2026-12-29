@@ -78,6 +78,8 @@ Ana sayfadaki skor tablosu, kullanıcı adına göre tüm oturumlardaki toplam d
 
 `/admin` doğrudan adres çubuğuna yazılarak açılır; ana sayfada bağlantı yoktur. Parola girişi olmadan yönetim API'lerine erişilemez. Panelden oyun oturumu başına soru adedi ayarlanabilir; istenen sayı havuzdaki soru sayısından yüksekse havuzdaki tüm sorular kullanılır. Ayar yalnızca yeni oturumlara uygulanır; başlamış oturumlar kayıtlı soru listesini korur. Yönetici oturumu `HttpOnly`, `SameSite=Strict` cookie ile tutulur ve 8 saat sonra sona erer.
 
+Kayıtlı bilmeceler yönetim panelinde en yeni eklenenler en üstte olacak şekilde gösterilir.
+
 ## 7. API uçları
 
 | Method | Path | İşlem |
