@@ -14,6 +14,14 @@ type NewQuestion = {
   correctOption?: unknown;
 };
 
+function sentenceCase(text: string): string {
+  const characters = Array.from(text.toLocaleLowerCase("tr-TR"));
+  const firstCharacter = characters.shift();
+  return firstCharacter
+    ? `${firstCharacter.toLocaleUpperCase("tr-TR")}${characters.join("")}`
+    : "";
+}
+
 export async function GET() {
   if (!(await hasAdminSession())) return unauthorized();
 
@@ -81,6 +89,39 @@ export async function POST(request: Request) {
     );
 
   return NextResponse.json({ id: Number(result.lastInsertRowid) }, { status: 201 });
+}
+
+export async function PATCH(request: Request) {
+  if (!(await hasAdminSession())) return unauthorized();
+
+  const id = Number(new URL(request.url).searchParams.get("id"));
+  if (!Number.isSafeInteger(id) || id < 1) {
+    return NextResponse.json({ error: "Soru numarası geçersiz." }, { status: 400 });
+  }
+
+  const question = db
+    .prepare("SELECT prompt, options_json FROM questions WHERE id = ?")
+    .get(id) as { prompt: string; options_json: string } | undefined;
+  if (!question) {
+    return NextResponse.json({ error: "Soru bulunamadı." }, { status: 404 });
+  }
+
+  const prompt = sentenceCase(question.prompt);
+  const currentOptions = parseOptions(question.options_json);
+  const options = currentOptions.map(sentenceCase);
+  const corrected =
+    prompt !== question.prompt ||
+    options.some((option, index) => option !== currentOptions[index]);
+
+  if (corrected) {
+    db.prepare("UPDATE questions SET prompt = ?, options_json = ? WHERE id = ?").run(
+      prompt,
+      JSON.stringify(options),
+      id,
+    );
+  }
+
+  return NextResponse.json({ corrected, prompt, options });
 }
 
 export async function DELETE(request: Request) {

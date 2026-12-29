@@ -37,6 +37,7 @@ export default function Admin() {
   const [correctOption, setCorrectOption] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [correctingQuestionId, setCorrectingQuestionId] = useState<number | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -218,6 +219,63 @@ export default function Admin() {
       await loadGameSettings();
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : "Bir hata oluştu.");
+    }
+  }
+
+  async function correctQuestionText(question: AdminQuestion) {
+    setCorrectingQuestionId(question.id);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/admin/questions?id=${question.id}`, {
+        method: "PATCH",
+      });
+      const result = (await response.json()) as {
+        corrected?: boolean;
+        prompt?: string;
+        options?: string[];
+        error?: string;
+      };
+      if (!response.ok) {
+        throw new Error(result.error ?? "Bilmece metni düzeltilemedi.");
+      }
+
+      const correctedPrompt = result.prompt;
+      const correctedOptions = result.options;
+      if (
+        typeof result.corrected !== "boolean" ||
+        typeof correctedPrompt !== "string" ||
+        !Array.isArray(correctedOptions) ||
+        correctedOptions.length !== 4 ||
+        !correctedOptions.every((option) => typeof option === "string")
+      ) {
+        throw new Error("Düzeltilen bilmece alınamadı.");
+      }
+      const updatedQuestion = {
+        ...question,
+        prompt: correctedPrompt,
+        options: correctedOptions,
+      };
+      setQuestions((currentQuestions) =>
+        currentQuestions.map((currentQuestion) =>
+          currentQuestion.id === question.id
+            ? updatedQuestion
+            : currentQuestion,
+        ),
+      );
+      setMessage(
+        result.corrected
+          ? "Bilmece ve cevapların yazımı düzeltildi."
+          : "Bilmece ve cevaplar zaten bu biçimde.",
+      );
+    } catch (correctionError) {
+      setError(
+        correctionError instanceof Error
+          ? correctionError.message
+          : "Bilmece metni düzeltilemedi.",
+      );
+    } finally {
+      setCorrectingQuestionId(null);
     }
   }
 
@@ -417,9 +475,19 @@ export default function Admin() {
                       {percent !== null && <span className="ml-2 font-bold text-violet-700">({percent}% başarı)</span>}
                     </p>
                   </div>
-                  <button onClick={() => void deleteQuestion(question)} className="shrink-0 self-start rounded-xl bg-rose-50 px-4 py-2 font-bold text-rose-700 hover:bg-rose-100 sm:self-center">
-                    Sil
-                  </button>
+                  <div className="flex shrink-0 items-center gap-2 self-start sm:self-center">
+                    <button
+                      onClick={() => void correctQuestionText(question)}
+                      disabled={correctingQuestionId === question.id}
+                      title="İlk harfi büyütür, kalan harfleri küçültür."
+                      className="rounded-xl bg-violet-50 px-4 py-2 font-bold text-violet-800 hover:bg-violet-100 disabled:opacity-60"
+                    >
+                      {correctingQuestionId === question.id ? "Düzeltiliyor…" : "Metni düzelt"}
+                    </button>
+                    <button onClick={() => void deleteQuestion(question)} className="rounded-xl bg-rose-50 px-4 py-2 font-bold text-rose-700 hover:bg-rose-100">
+                      Sil
+                    </button>
+                  </div>
                 </li>
               );
             })}
