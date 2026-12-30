@@ -19,6 +19,8 @@ type GameSettings = {
   maxWrongAnswers: number;
 };
 
+type TextCorrectionMode = "uppercase" | "lowercase" | "sentence";
+
 const initialOptions = ["", "", "", ""];
 
 export default function Admin() {
@@ -38,6 +40,9 @@ export default function Admin() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [correctingQuestionId, setCorrectingQuestionId] = useState<number | null>(null);
+  const [correctionModes, setCorrectionModes] = useState<
+    Record<number, TextCorrectionMode>
+  >({});
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -227,9 +232,11 @@ export default function Admin() {
     setError("");
     setMessage("");
     try {
-      const response = await fetch(`/api/admin/questions?id=${question.id}`, {
-        method: "PATCH",
-      });
+      const mode = correctionModes[question.id] ?? "sentence";
+      const response = await fetch(
+        `/api/admin/questions?id=${question.id}&mode=${encodeURIComponent(mode)}`,
+        { method: "PATCH" },
+      );
       const result = (await response.json()) as {
         corrected?: boolean;
         prompt?: string;
@@ -476,14 +483,33 @@ export default function Admin() {
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2 self-start sm:self-center">
-                    <button
-                      onClick={() => void correctQuestionText(question)}
-                      disabled={correctingQuestionId === question.id}
-                      title="İlk harfi büyütür, kalan harfleri küçültür."
-                      className="rounded-xl bg-violet-50 px-4 py-2 font-bold text-violet-800 hover:bg-violet-100 disabled:opacity-60"
-                    >
-                      {correctingQuestionId === question.id ? "Düzeltiliyor…" : "Metni düzelt"}
-                    </button>
+                    <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+                      <select
+                        value={correctionModes[question.id] ?? "sentence"}
+                        onChange={(event) =>
+                          setCorrectionModes((currentModes) => ({
+                            ...currentModes,
+                            [question.id]: event.target
+                              .value as TextCorrectionMode,
+                          }))
+                        }
+                        disabled={correctingQuestionId === question.id}
+                        aria-label="Metin düzeltme seçeneği"
+                        className="min-h-10 w-full rounded-xl border border-violet-200 bg-white px-3 py-2 font-bold text-violet-800 disabled:opacity-60 sm:w-auto"
+                      >
+                        <option value="uppercase">BÜYÜK HARFLER</option>
+                        <option value="lowercase">küçük harfler</option>
+                        <option value="sentence">İmla kurallı</option>
+                      </select>
+                      <button
+                        onClick={() => void correctQuestionText(question)}
+                        disabled={correctingQuestionId === question.id}
+                        title="Seçilen biçimi soru ve cevap metinlerine uygular."
+                        className="min-h-10 w-full rounded-xl bg-violet-50 px-4 py-2 font-bold text-violet-800 hover:bg-violet-100 disabled:opacity-60 sm:w-auto"
+                      >
+                        {correctingQuestionId === question.id ? "Düzeltiliyor…" : "Metni düzelt"}
+                      </button>
+                    </div>
                     <button onClick={() => void deleteQuestion(question)} className="rounded-xl bg-rose-50 px-4 py-2 font-bold text-rose-700 hover:bg-rose-100">
                       Sil
                     </button>

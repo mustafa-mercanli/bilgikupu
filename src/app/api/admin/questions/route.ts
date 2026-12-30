@@ -14,12 +14,20 @@ type NewQuestion = {
   correctOption?: unknown;
 };
 
+type TextCorrectionMode = "uppercase" | "lowercase" | "sentence";
+
 function sentenceCase(text: string): string {
   const characters = Array.from(text.toLocaleLowerCase("tr-TR"));
   const firstCharacter = characters.shift();
   return firstCharacter
     ? `${firstCharacter.toLocaleUpperCase("tr-TR")}${characters.join("")}`
     : "";
+}
+
+function correctText(text: string, mode: TextCorrectionMode): string {
+  if (mode === "uppercase") return text.toLocaleUpperCase("tr-TR");
+  if (mode === "lowercase") return text.toLocaleLowerCase("tr-TR");
+  return sentenceCase(text);
 }
 
 export async function GET() {
@@ -94,10 +102,20 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   if (!(await hasAdminSession())) return unauthorized();
 
-  const id = Number(new URL(request.url).searchParams.get("id"));
+  const url = new URL(request.url);
+  const id = Number(url.searchParams.get("id"));
   if (!Number.isSafeInteger(id) || id < 1) {
     return NextResponse.json({ error: "Soru numarası geçersiz." }, { status: 400 });
   }
+
+  const mode = url.searchParams.get("mode");
+  if (mode !== "uppercase" && mode !== "lowercase" && mode !== "sentence") {
+    return NextResponse.json(
+      { error: "Geçerli bir metin düzeltme seçeneği gerekli." },
+      { status: 400 },
+    );
+  }
+  const correctionMode = mode as TextCorrectionMode;
 
   const question = db
     .prepare("SELECT prompt, options_json FROM questions WHERE id = ?")
@@ -106,9 +124,9 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Soru bulunamadı." }, { status: 404 });
   }
 
-  const prompt = sentenceCase(question.prompt);
+  const prompt = correctText(question.prompt, correctionMode);
   const currentOptions = parseOptions(question.options_json);
-  const options = currentOptions.map(sentenceCase);
+  const options = currentOptions.map((option) => correctText(option, correctionMode));
   const corrected =
     prompt !== question.prompt ||
     options.some((option, index) => option !== currentOptions[index]);
